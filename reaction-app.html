@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Shoot faster</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #000;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      touch-action: manipulation; -webkit-text-size-adjust: 100%;
+    }
+
+    /* ── Drei Drittel ── */
+    #screen { width: 100vw; height: 100vh; display: flex; flex-direction: row; }
+    .third  { flex: 1; height: 100%; background: #000; }
+
+    /* ── Overlays ── */
+    .overlay {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 16px; z-index: 20; padding: 28px;
+    }
+
+    /* ── Auth-Screen ── */
+    #authOverlay { background: #000; }
+    #authOverlay h1 { color: #fff; font-size: 1.8rem; font-weight: 800; letter-spacing: -1px; }
+    #authOverlay p  { color: #555; font-size: 0.85rem; }
+    .authCard {
+      background: #1c1c1e; border-radius: 18px;
+      padding: 24px 20px; width: 100%; max-width: 320px;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .authCard input {
+      background: #2c2c2e; border: none; border-radius: 10px;
+      color: #fff; font-size: 1rem; padding: 13px 14px;
+      outline: none; width: 100%;
+    }
+    .authCard input::placeholder { color: #555; }
+    #authError {
+      color: #ff3b30; font-size: 0.82rem; text-align: center;
+      display: none; padding: 0 4px;
+    }
+    #authToggle {
+      background: none; border: none; color: #0a84ff;
+      font-size: 0.88rem; cursor: pointer; padding: 4px 0;
+    }
+    #authTitle { color: #fff; font-size: 1rem; font-weight: 700; margin-bottom: -4px; }
+    #logoutBtn {
+      position: fixed; top: 20px; left: 20px; z-index: 21;
+      background: #2c2c2e; border: none; border-radius: 100px;
+      color: #888; font-size: 0.78rem; font-weight: 600;
+      padding: 6px 12px; cursor: pointer; display: none;
+    }
+
+    /* ── Start ── */
+    #startOverlay { background: #000; }
+    #startOverlay h1 { color: #fff; font-size: 1.55rem; font-weight: 700; }
+
+    /* ── Ergebnis ── */
+    #resultOverlay { background: rgba(0,0,0,0.94); }
+    #resultOverlay h2 { color: #30d158; font-size: 1.2rem; font-weight: 700; letter-spacing: 0.5px; }
+    .bigTime {
+      color: #fff; font-size: 4.8rem; font-weight: 800;
+      letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums;
+    }
+    .bigUnit { color: #888; font-size: 1rem; margin-top: 2px; }
+    .sideBadge {
+      margin-top: 4px; padding: 5px 18px; border-radius: 100px;
+      font-size: 0.88rem; font-weight: 600; background: #1c1c1e; color: #aaa;
+    }
+
+    /* ── Archiv ── */
+    #archivePanel {
+      position: fixed; inset: 0; background: #111; z-index: 30;
+      display: none; flex-direction: column;
+    }
+    #archivePanel.open { display: flex; }
+    #archiveHeader {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 56px 20px 12px; background: #1c1c1e;
+      border-bottom: 1px solid #2c2c2e;
+    }
+    #archiveHeader h2 { color: #fff; font-size: 1.2rem; font-weight: 700; }
+    #closeArchive {
+      background: #2c2c2e; border: none; border-radius: 100px;
+      color: #fff; font-size: 0.88rem; font-weight: 600;
+      padding: 7px 16px; cursor: pointer;
+    }
+    #archiveScroll {
+      flex: 1; overflow-y: auto; padding: 16px 16px 40px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .dayBlock { margin-bottom: 28px; }
+    .dayTitle {
+      color: #888; font-size: 0.8rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.8px;
+      margin-bottom: 8px; padding-left: 4px;
+    }
+    .dayCard { background: #1c1c1e; border-radius: 14px; overflow: hidden; }
+    .entryRow {
+      display: flex; align-items: center;
+      padding: 11px 16px; border-bottom: 1px solid #2c2c2e; gap: 10px;
+    }
+    .entryRow:last-child { border-bottom: none; }
+    .entryTime { color: #888; font-size: 0.8rem; min-width: 44px; }
+    .entryDir {
+      font-size: 0.78rem; font-weight: 600; padding: 3px 10px;
+      border-radius: 100px; min-width: 60px; text-align: center;
+    }
+    .dir-links  { background: #1a3a2a; color: #30d158; }
+    .dir-mitte  { background: #2a2a1a; color: #ffd60a; }
+    .dir-rechts { background: #1a2a3a; color: #0a84ff; }
+    .entryVal { color: #fff; font-size: 1rem; font-weight: 600; margin-left: auto; font-variant-numeric: tabular-nums; }
+    .entrySec { color: #666; font-size: 0.78rem; margin-left: 2px; }
+    .avgRow { display: flex; gap: 8px; margin-top: 8px; padding: 0 4px; }
+    .avgChip { flex: 1; background: #1c1c1e; border-radius: 10px; padding: 9px 10px; }
+    .avgChip .avgLabel { font-size: 0.72rem; font-weight: 600; margin-bottom: 3px; }
+    .avgChip .avgVal   { color: #fff; font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .avgChip .avgSub   { color: #666; font-size: 0.68rem; }
+    .avg-links .avgLabel { color: #30d158; }
+    .avg-mitte .avgLabel { color: #ffd60a; }
+    .avg-rechts .avgLabel { color: #0a84ff; }
+    .emptyArchive { color: #555; text-align: center; margin-top: 60px; font-size: 0.95rem; }
+    #archiveLoading { color: #555; text-align: center; margin-top: 60px; font-size: 0.95rem; }
+
+    /* ── Gerätelage ── */
+    #orientBox {
+      position: fixed; bottom: 72px; left: 50%;
+      transform: translateX(-50%); z-index: 26;
+      display: flex; align-items: center; gap: 8px;
+      background: rgba(28,28,30,0.85); border-radius: 100px;
+      padding: 6px 14px; opacity: 0; transition: opacity 0.4s;
+      pointer-events: none;
+    }
+    #orientBox.visible { opacity: 1; }
+    #orientDot { width: 10px; height: 10px; border-radius: 50%; background: #888; flex-shrink: 0; transition: background 0.3s; }
+    #orientDot.known { background: #30d158; }
+    #orientText { color: #fff; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+
+    /* ── Meter ── */
+    #meterWrap {
+      position: fixed; bottom: 24px; left: 50%;
+      transform: translateX(-50%);
+      display: flex; gap: 3px; align-items: flex-end;
+      z-index: 25; opacity: 0; transition: opacity 0.3s;
+    }
+    #meterWrap.visible { opacity: 1; }
+    .bar { width: 6px; background: #30d158; border-radius: 3px; transition: height 0.05s; }
+
+    /* ── Buttons ── */
+    .btn {
+      padding: 13px 40px; border: none; border-radius: 100px;
+      font-size: 1rem; font-weight: 700; cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .btn-green { background: #30d158; color: #000; }
+    .btn-dark  { background: #2c2c2e; color: #fff; }
+    .btn-row   { display: flex; gap: 10px; margin-top: 4px; }
+    .link-btn  {
+      background: none; border: none; color: #0a84ff;
+      font-size: 0.9rem; font-weight: 600; cursor: pointer; padding: 6px 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #errorBox {
+      display: none; background: #ff3b30; color: #fff;
+      padding: 11px 18px; border-radius: 12px;
+      font-size: 0.88rem; text-align: center; max-width: 280px;
+    }
+
+    /* ── Info-Button ── */
+    #infoBtn {
+      position: fixed; top: 20px; right: 20px; z-index: 21;
+      width: 32px; height: 32px; border-radius: 50%;
+      background: #2c2c2e; border: none;
+      color: #888; font-size: 1rem; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #infoModal {
+      position: fixed; inset: 0; z-index: 40;
+      background: rgba(0,0,0,0.7);
+      display: none; align-items: center; justify-content: center; padding: 32px;
+    }
+    #infoModal.open { display: flex; }
+    #infoCard {
+      background: #1c1c1e; border-radius: 18px;
+      padding: 24px 22px; max-width: 320px; width: 100%;
+    }
+    #infoCard h3 { color: #fff; font-size: 1.05rem; font-weight: 700; margin-bottom: 16px; }
+    .infoRow { display: flex; gap: 12px; margin-bottom: 14px; align-items: flex-start; }
+    .infoRow:last-of-type { margin-bottom: 0; }
+    .infoIcon { font-size: 1.4rem; flex-shrink: 0; margin-top: 1px; }
+    .infoRowText strong { color: #fff; font-size: 0.92rem; display: block; margin-bottom: 2px; }
+    .infoRowText span   { color: #888; font-size: 0.85rem; line-height: 1.45; }
+    #infoNote {
+      color: #555; font-size: 0.78rem; text-align: center;
+      margin-top: 16px; padding-top: 14px; border-top: 1px solid #2c2c2e;
+    }
+    #closeInfo {
+      display: block; width: 100%; margin-top: 18px;
+      padding: 12px; border: none; border-radius: 100px;
+      background: #2c2c2e; color: #fff;
+      font-size: 0.95rem; font-weight: 600; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Info-Button -->
+<button id="infoBtn">i</button>
+<button id="logoutBtn">Abmelden</button>
+
+<!-- Info-Modal -->
+<div id="infoModal">
+  <div id="infoCard">
+    <h3>Berechtigungen</h3>
+    <div class="infoRow">
+      <div class="infoIcon">🎙️</div>
+      <div class="infoRowText">
+        <strong>Mikrofon</strong>
+        <span>Erkennt den Startschuss und stoppt die Zeit. Ohne Mikrofon funktioniert die App nicht.</span>
+      </div>
+    </div>
+    <div class="infoRow">
+      <div class="infoIcon">📱</div>
+      <div class="infoRowText">
+        <strong>Bewegungssensor</strong>
+        <span>Zeigt an, auf welcher Seite das Gerät liegt — hilfreich beim Aufstellen.</span>
+      </div>
+    </div>
+    <p id="infoNote">Beide Abfragen erscheinen beim ersten Start.<br>Die Daten verlassen das Gerät nicht.</p>
+    <button id="closeInfo">Verstanden</button>
+  </div>
+</div>
+
+<!-- Drei Drittel -->
+<div id="screen">
+  <div class="third" id="sLeft"></div>
+  <div class="third" id="sMid"></div>
+  <div class="third" id="sRight"></div>
+</div>
+
+<!-- Gerätelage -->
+<div id="orientBox">
+  <div id="orientDot"></div>
+  <span id="orientText">Lage unbekannt</span>
+</div>
+
+<!-- Mikrofon-Meter -->
+<div id="meterWrap">
+  <div class="bar" id="b1" style="height:4px"></div>
+  <div class="bar" id="b2" style="height:4px"></div>
+  <div class="bar" id="b3" style="height:4px"></div>
+  <div class="bar" id="b4" style="height:4px"></div>
+  <div class="bar" id="b5" style="height:4px"></div>
+</div>
+
+<!-- Auth -->
+<div class="overlay" id="authOverlay">
+  <h1>Shoot faster</h1>
+  <p>Bitte anmelden oder registrieren</p>
+  <div class="authCard">
+    <div id="authTitle">Anmelden</div>
+    <input type="email"    id="authEmail"    placeholder="E-Mail" autocomplete="email" />
+    <input type="password" id="authPassword" placeholder="Passwort" autocomplete="current-password" />
+    <div id="authError"></div>
+    <button class="btn btn-green" id="authSubmit">Anmelden</button>
+    <button id="authToggle">Noch kein Konto? Registrieren</button>
+  </div>
+</div>
+
+<!-- Start -->
+<div class="overlay" id="startOverlay" style="display:none">
+  <h1>Shoot faster</h1>
+  <div id="errorBox"></div>
+  <button class="btn btn-green" id="startBtn">Mikrofon &amp; Start</button>
+  <button class="link-btn" id="archiveBtnStart">Archiv ansehen</button>
+</div>
+
+<!-- Ergebnis -->
+<div class="overlay" id="resultOverlay" style="display:none">
+  <h2>REAKTIONSZEIT</h2>
+  <div class="bigTime" id="msDisplay">0,00</div>
+  <div class="bigUnit">Sekunden</div>
+  <div class="sideBadge" id="sideBadge">–</div>
+  <div class="btn-row">
+    <button class="btn btn-green" id="againBtn">Nochmal</button>
+    <button class="btn btn-dark"  id="stopBtn">Beenden</button>
+  </div>
+  <button class="link-btn" id="archiveBtnResult">Archiv ansehen</button>
+</div>
+
+<!-- Archiv -->
+<div id="archivePanel">
+  <div id="archiveHeader">
+    <h2>📋 Archiv</h2>
+    <button id="closeArchive">Schließen</button>
+  </div>
+  <div id="archiveScroll"><div id="archiveLoading">Lade…</div></div>
+</div>
+
+<script>
+// ── Supabase ──────────────────────────────────────────────
+const SUPA_URL = 'https://zhgodoncrwxwmepzluhx.supabase.co';
+const SUPA_KEY = 'sb_publishable_aGDg_SraCZK92D6lK5IZWA_Ru2JcA1r';
+const { createClient } = supabase;
+const db = createClient(SUPA_URL, SUPA_KEY);
+
+let currentUser = null;
+
+// ── Auth ──────────────────────────────────────────────────
+let isLogin = true;
+
+db.auth.onAuthStateChange((event, session) => {
+  currentUser = session?.user ?? null;
+  if (currentUser) {
+    document.getElementById('authOverlay').style.display = 'none';
+    document.getElementById('startOverlay').style.display = 'flex';
+    document.getElementById('logoutBtn').style.display = 'block';
+  } else {
+    document.getElementById('authOverlay').style.display = 'flex';
+    document.getElementById('startOverlay').style.display = 'none';
+    document.getElementById('resultOverlay').style.display = 'none';
+    document.getElementById('logoutBtn').style.display = 'none';
+  }
+});
+
+document.getElementById('authSubmit').addEventListener('click', async () => {
+  const email = document.getElementById('authEmail').value.trim();
+  const pass  = document.getElementById('authPassword').value;
+  const errEl = document.getElementById('authError');
+  errEl.style.display = 'none';
+
+  if (!email || !pass) {
+    errEl.textContent = 'Bitte E-Mail und Passwort eingeben.';
+    errEl.style.display = 'block'; return;
+  }
+
+  let error;
+  if (isLogin) {
+    ({ error } = await db.auth.signInWithPassword({ email, password: pass }));
+  } else {
+    ({ error } = await db.auth.signUp({ email, password: pass }));
+    if (!error) {
+      errEl.style.color = '#30d158';
+      errEl.textContent = 'Bestätigungs-E-Mail gesendet! Bitte prüfe dein Postfach.';
+      errEl.style.display = 'block'; return;
+    }
+  }
+  if (error) {
+    errEl.style.color = '#ff3b30';
+    errEl.textContent = error.message;
+    errEl.style.display = 'block';
+  }
+});
+
+document.getElementById('authToggle').addEventListener('click', () => {
+  isLogin = !isLogin;
+  document.getElementById('authTitle').textContent   = isLogin ? 'Anmelden' : 'Registrieren';
+  document.getElementById('authSubmit').textContent  = isLogin ? 'Anmelden' : 'Registrieren';
+  document.getElementById('authToggle').textContent  = isLogin
+    ? 'Noch kein Konto? Registrieren'
+    : 'Bereits ein Konto? Anmelden';
+  document.getElementById('authError').style.display = 'none';
+});
+
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  stopAll();
+  await db.auth.signOut();
+});
+
+// ── Datenbank ─────────────────────────────────────────────
+async function addEntry(seconds, side) {
+  if (!currentUser) return;
+  await db.from('messungen').insert({
+    user_id:  currentUser.id,
+    sekunden: seconds,
+    seite:    side,
+    geraeteseite: currentDeviceSide ?? 'unbekannt'
+  });
+}
+
+async function loadEntries() {
+  if (!currentUser) return [];
+  const { data, error } = await db
+    .from('messungen')
+    .select('*')
+    .eq('user_id', currentUser.id)
+    .order('created_at', { ascending: true });
+  if (error) return [];
+  return data;
+}
+
+// ── Formatierung ──────────────────────────────────────────
+function fmtSec(s)    { return s.toFixed(2).replace('.', ','); }
+function fmtTime(iso) { return new Date(iso).toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'}); }
+function fmtDate(iso) { return new Date(iso).toLocaleDateString('de-DE', {weekday:'long', day:'numeric', month:'long', year:'numeric'}); }
+function dayKey(iso)  { return iso.slice(0, 10); }
+
+const SIDES      = ['links', 'mitte', 'rechts'];
+const SIDE_LABEL = { links: '← Links', mitte: '– Mitte', rechts: 'Rechts →' };
+const SIDE_CLASS = { links: 'dir-links', mitte: 'dir-mitte', rechts: 'dir-rechts' };
+const AVG_CLASS  = { links: 'avg-links', mitte: 'avg-mitte', rechts: 'avg-rechts' };
+const AVG_LABEL  = { links: '⌀ Links',   mitte: '⌀ Mitte',   rechts: '⌀ Rechts' };
+
+// ── Archiv rendern ────────────────────────────────────────
+async function renderArchive() {
+  const scroll = document.getElementById('archiveScroll');
+  scroll.innerHTML = '<div id="archiveLoading">Lade…</div>';
+
+  const data = await loadEntries();
+
+  if (!data.length) {
+    scroll.innerHTML = '<p class="emptyArchive">Noch keine Messungen vorhanden.</p>';
+    return;
+  }
+
+  const days = {};
+  for (const e of data) {
+    const k = dayKey(e.created_at);
+    if (!days[k]) days[k] = [];
+    days[k].push(e);
+  }
+
+  let html = '';
+  for (const dk of Object.keys(days).sort().reverse()) {
+    const entries = days[dk];
+    const avg = side => {
+      const vals = entries.filter(e => e.seite === side).map(e => e.sekunden);
+      return { val: vals.length ? vals.reduce((a,b)=>a+b,0)/vals.length : null, n: vals.length };
+    };
+
+    html += `<div class="dayBlock">
+      <div class="dayTitle">${fmtDate(entries[0].created_at)}</div>
+      <div class="dayCard">`;
+    for (const e of [...entries].reverse()) {
+      html += `<div class="entryRow">
+        <span class="entryTime">${fmtTime(e.created_at)}</span>
+        <span class="entryDir ${SIDE_CLASS[e.seite]}">${SIDE_LABEL[e.seite]}</span>
+        <span class="entryVal">${fmtSec(e.sekunden)}<span class="entrySec"> s</span></span>
+      </div>`;
+    }
+    html += `</div><div class="avgRow">`;
+    for (const s of SIDES) {
+      const a = avg(s);
+      html += `<div class="avgChip ${AVG_CLASS[s]}">
+        <div class="avgLabel">${AVG_LABEL[s]}</div>
+        <div class="avgVal">${a.val !== null ? fmtSec(a.val)+' s' : '–'}</div>
+        <div class="avgSub">${a.n} Messung${a.n !== 1 ? 'en' : ''}</div>
+      </div>`;
+    }
+    html += `</div></div>`;
+  }
+  scroll.innerHTML = html;
+}
+
+// ── Audio ─────────────────────────────────────────────────
+let audioCtx    = null;
+let analyser    = null;
+let animFrame   = null;
+let waitTimer   = null;
+let roundActive = false;
+let flashTime   = null;
+let activeSide  = null;
+let bgLevel     = 0;
+
+const KNOCK_RATIO = 3.5;
+const KNOCK_ABS   = 25;
+
+const sLeft  = document.getElementById('sLeft');
+const sMid   = document.getElementById('sMid');
+const sRight = document.getElementById('sRight');
+
+async function initMic() {
+  if (audioCtx) return true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = audioCtx.createMediaStreamSource(stream);
+    analyser  = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    src.connect(analyser);
+    return true;
+  } catch(e) {
+    const eb = document.getElementById('errorBox');
+    eb.textContent = 'Mikrofon-Zugriff verweigert.';
+    eb.style.display = 'block';
+    return false;
+  }
+}
+
+const dataArr = new Uint8Array(256);
+const bars    = [1,2,3,4,5].map(i => document.getElementById('b'+i));
+
+function animateMeter() {
+  animFrame = requestAnimationFrame(animateMeter);
+  analyser.getByteFrequencyData(dataArr);
+  const vol = Math.max(...dataArr.slice(0, 60));
+  if (!roundActive) bgLevel = bgLevel * 0.95 + vol * 0.05;
+  const h = Math.min(44, Math.round(vol / 255 * 44));
+  bars.forEach((b, i) => {
+    const sp = [0.6, 0.85, 1.0, 0.85, 0.6][i];
+    b.style.height = Math.max(4, Math.round(h * sp)) + 'px';
+  });
+  if (roundActive && vol > KNOCK_ABS && vol > bgLevel * KNOCK_RATIO) handleKnall();
+}
+
+function clearScreens() {
+  sLeft.style.background = sMid.style.background = sRight.style.background = '#000';
+}
+
+function handleKnall() {
+  if (!roundActive) return;
+  roundActive = false;
+  const elapsed = (performance.now() - flashTime) / 1000;
+  clearScreens();
+  document.getElementById('meterWrap').classList.remove('visible');
+
+  if (elapsed >= 0.5 && elapsed <= 3.0) {
+    const sideMap = { left: 'links', mid: 'mitte', right: 'rechts' };
+    const side    = sideMap[activeSide];
+    addEntry(elapsed, side);
+    document.getElementById('msDisplay').textContent = fmtSec(elapsed);
+    document.getElementById('sideBadge').textContent = SIDE_LABEL[side];
+    document.getElementById('resultOverlay').style.display = 'flex';
+  } else {
+    startRound();
+  }
+}
+
+function startRound() {
+  clearScreens();
+  roundActive = false; flashTime = null; activeSide = null;
+  document.getElementById('meterWrap').classList.add('visible');
+  bgLevel = 0;
+  const delay = 3000 + Math.random() * 11000;
+  waitTimer = setTimeout(() => {
+    const pick = ['left','mid','right'][Math.floor(Math.random()*3)];
+    activeSide = pick;
+    if (pick === 'left')  sLeft.style.background  = '#7fff00';
+    if (pick === 'mid')   sMid.style.background   = '#7fff00';
+    if (pick === 'right') sRight.style.background = '#7fff00';
+    flashTime   = performance.now();
+    roundActive = true;
+  }, delay);
+}
+
+function stopAll() {
+  clearTimeout(waitTimer);
+  roundActive = false;
+  cancelAnimationFrame(animFrame); animFrame = null;
+  clearScreens();
+  document.getElementById('meterWrap').classList.remove('visible');
+}
+
+// ── Gerätelage ────────────────────────────────────────────
+let orientationActive = false;
+let currentDeviceSide = null;
+
+const orientBox  = document.getElementById('orientBox');
+const orientDot  = document.getElementById('orientDot');
+const orientText = document.getElementById('orientText');
+
+function updateOrientDisplay(side) {
+  currentDeviceSide = side;
+  if (!side) { orientDot.classList.remove('known'); orientText.textContent = 'Lage unbekannt'; return; }
+  orientDot.classList.add('known');
+  if (side === 'links')  orientText.textContent = '📱 Gerät liegt auf: Links';
+  if (side === 'rechts') orientText.textContent = '📱 Gerät liegt auf: Rechts';
+  if (side === 'flach')  orientText.textContent = '📱 Gerät liegt: Flach';
+}
+
+function handleOrientation(e) {
+  const gamma = e.gamma, beta = e.beta;
+  if (gamma === null || beta === null) return;
+  let side = null;
+  if (gamma < -60) side = 'links';
+  else if (gamma > 60) side = 'rechts';
+  else if (Math.abs(gamma) < 25 && Math.abs(beta) < 25) side = 'flach';
+  if (side !== currentDeviceSide) updateOrientDisplay(side);
+}
+
+async function initOrientation() {
+  if (orientationActive) return;
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    try {
+      const perm = await DeviceOrientationEvent.requestPermission();
+      if (perm !== 'granted') return;
+    } catch(e) { return; }
+  }
+  window.addEventListener('deviceorientation', handleOrientation, true);
+  orientationActive = true;
+  orientBox.classList.add('visible');
+}
+
+// ── Event-Listener ────────────────────────────────────────
+document.getElementById('startBtn').addEventListener('click', async () => {
+  const ok = await initMic();
+  if (!ok) return;
+  await initOrientation();
+  document.getElementById('startOverlay').style.display = 'none';
+  animateMeter();
+  startRound();
+});
+
+document.getElementById('againBtn').addEventListener('click', () => {
+  document.getElementById('resultOverlay').style.display = 'none';
+  startRound();
+});
+
+document.getElementById('stopBtn').addEventListener('click', () => {
+  stopAll();
+  document.getElementById('resultOverlay').style.display = 'none';
+  document.getElementById('startOverlay').style.display  = 'flex';
+});
+
+function openArchive() {
+  renderArchive();
+  document.getElementById('archivePanel').classList.add('open');
+}
+document.getElementById('archiveBtnStart').addEventListener('click', openArchive);
+document.getElementById('archiveBtnResult').addEventListener('click', openArchive);
+document.getElementById('closeArchive').addEventListener('click', () => {
+  document.getElementById('archivePanel').classList.remove('open');
+});
+
+document.getElementById('infoBtn').addEventListener('click', () => {
+  document.getElementById('infoModal').classList.add('open');
+});
+document.getElementById('closeInfo').addEventListener('click', () => {
+  document.getElementById('infoModal').classList.remove('open');
+});
+document.getElementById('infoModal').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('infoModal'))
+    document.getElementById('infoModal').classList.remove('open');
+});
+</script>
+</body>
+</html>
